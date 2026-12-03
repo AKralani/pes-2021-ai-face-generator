@@ -75,7 +75,7 @@ def camera(parts, size):
     return (lo+hi)*.5, scale
 
 
-def render(parts,size=512, yaw=0.,pitch=0.,zoom=1.):
+def render(parts,size=512, yaw=0.,pitch=0.,zoom=1.,sample=None):
     centre,scale = camera(parts,size)
     a,b = np.radians([yaw,pitch])
     ry = np.array([[np.cos(a),0,np.sin(a)],[0,1,0],[-np.sin(a),0,np.cos(a)]])
@@ -104,6 +104,8 @@ def render(parts,size=512, yaw=0.,pitch=0.,zoom=1.):
             xyz[y,x] = weights[keep]@part.pos[tri]
             colour[y,x] = pixels[keep,:3]
             hair[y,x] = int(part.hair and (not part.shell or part.tex.name.startswith("hair_shell_")))
+            if sample is not None:
+                sample(part.tex,y,x,uv[keep])
     return colour,xyz,hair
 
 

@@ -4,6 +4,7 @@ import cv2
 from PIL import Image
 from .surface import fragments
 from .texture import read_texture, write_texture
+from .face_colour import FaceColour, blend_skin
 
 
 def prepare_view(parts,reg,view):
@@ -22,10 +23,10 @@ def prepare_view(parts,reg,view):
     for contour in ([33,160,158,133,153,144],[362,385,387,263,373,380],[78,81,13,311,308,402,14,178]):
         cv2.fillPoly(mask,[np.int32(points[contour,:2])],0)
     edge = cv2.distanceTransform(mask,cv2.DIST_L2,3)/max(2,np.ptp(points[:468,0])*.045)
-    return projections,axis,zmap,origin,scale,np.clip(edge,0,1)
+    return projections,axis,zmap,origin,scale,edge
 
 
-def bake(parts,reg,views,resolution,log,check=lambda:None):
+def bake(parts,reg,views,resolution,log,check=lambda:None,*,colour=FaceColour(),preview=None):
     skins = [p for p in parts if p.skin]
     prepared = [prepare_view(skins,reg,v) for v in views]
     directions = []
@@ -59,16 +60,15 @@ def bake(parts,reg,views,resolution,log,check=lambda:None):
         for v in views:
             coords = np.clip(np.int32(v["points"][cheek,:2]),0,np.array(v["rgb"].shape[1::-1])-1)
             desired.extend(v["rgb"][coords[:,1],coords[:,0]])
-        tone_shift = np.clip(np.median(desired,axis=0)-donor,-38,38)
+        desired = np.median(desired,axis=0)
         # Process in horizontal strips to keep the 4096 mode bounded on 8 GB cards.
         for low in range(0,size[1],256):
             check()
             rows = min(256,size[1]-low)
             sums = np.zeros((rows,size[0],3),np.float32)
             weights = np.zeros((rows,size[0]),np.float32)
+            soft_edge = np.zeros_like(weights)
             strip = template[low:low+rows,:,:3]
-            distance = np.linalg.norm((strip.astype(np.float32)-donor)/[100,80,75],axis=2)
-            strip[:] = np.uint8(np.clip(strip+np.exp(-distance**2)[:,:,None]*tone_shift*.78,0,255))
             for i,part in enumerate(skins):
                 if part.tex!=texture:
                     continue
@@ -89,7 +89,9 @@ def bake(parts,reg,views,resolution,log,check=lambda:None):
                         height = bary[valid]@part.pos[tri,1]
                         forehead = np.clip((reg.fitted[10,1]+.007-height)/.032,0,1)
                         jaw = np.clip((height-reg.fitted[152,1]+.017)/.033,0,1)
-                        factor = edge[py,px]*np.clip(angle/.58,0,1)**2*float(v["quality"])*forehead*jaw
+                        boundary = edge[py,px]
+                        facing = np.clip(angle/.58,0,1)
+                        factor = np.minimum(boundary,1)*facing**2*float(v["quality"])*forehead*jaw
                         keep = factor>.015
                         if not keep.any():
                             continue
@@ -99,13 +101,23 @@ def bake(parts,reg,views,resolution,log,check=lambda:None):
                         yy,xx = y[valid][keep],x[valid][keep]
                         sums[yy,xx] += rgb[keep]*factor[keep,None]
                         weights[yy,xx] += factor[keep]
+                        if preview is not None or colour.softness:
+                            # Widen the transition in photo/mesh space, independent of UV seams
+                            # and of how many photographs cover a texel.
+                            fade = np.minimum.reduce((boundary/3, facing,
+                                (reg.fitted[10,1]+.007-height)/.065,
+                                (height-reg.fitted[152,1]+.017)/.070)).clip(0,1)[keep]
+                            soft_edge[yy,xx] = np.maximum(soft_edge[yy,xx],fade*fade*(3-2*fade))
             valid = weights>.015
             changed += int(valid.sum())
-            avg = sums[valid]/weights[valid,None]
-            alpha = (.94*np.clip(weights[valid]/.25,0,1))[:,None]
-            strip = template[low:low+rows,:,:3]
-            strip[valid] = np.uint8(np.clip(strip[valid]*(1-alpha)+avg*alpha,0,255))
-        write_texture(texture,Image.fromarray(template))
+            sums[valid] /= weights[valid,None]
+            alpha = np.where(valid,.94*np.clip(weights/.25,0,1),0)
+            if preview is None:
+                strip[:] = blend_skin(strip,sums,alpha,soft_edge,donor,desired,colour)
+            else:
+                preview.add_strip(texture,size,low,strip,sums,alpha,soft_edge,donor,desired)
+        if preview is None:
+            write_texture(texture,Image.fromarray(template))
     if changed<resolution*resolution*.009:
         raise ValueError("Insufficient visible skin coverage for a reliable UV bake")
     return changed

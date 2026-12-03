@@ -7,6 +7,7 @@ import uuid
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from . import runtime
 from .preview import OrbitView
+from .face_colour import FaceColour, preview_image
 
 CONFIG = runtime.DATA/"settings.json"
 EXT = {".jpg",".jpeg",".png",".webp"}
@@ -256,6 +257,141 @@ class HairDialog(W.QDialog):
             self.accept()
 
 
+class SkinPreview(W.QLabel):
+    picked = C.Signal(int,int)
+
+    def mousePressEvent(self,event):
+        if event.button()==C.Qt.MouseButton.LeftButton:
+            point = event.position().toPoint()
+            self.picked.emit(point.x(),point.y())
+        super().mousePressEvent(event)
+
+
+class FaceColourDialog(W.QDialog):
+    def __init__(self,parent,path,settings):
+        super().__init__(parent)
+        import numpy as np
+        with np.load(path,allow_pickle=False) as layers:
+            self.layers = dict(layers)
+        self.setWindowTitle("Face colour and blending")
+        self.target = settings.target
+        layout = W.QVBoxLayout(self)
+        body = W.QHBoxLayout()
+        layout.addLayout(body)
+        self.image = SkinPreview()
+        height,width = self.layers["skin"].shape
+        self.image.setFixedSize(width,height)
+        self.image.picked.connect(self.sample_target)
+        body.addWidget(self.image)
+        settings_panel = W.QVBoxLayout()
+        body.addLayout(settings_panel)
+        form = W.QFormLayout()
+        settings_panel.addLayout(form)
+        self.target_button = button("",self.pick_target)
+        self.template_button = button("Use template",self.use_template)
+        target_row = W.QHBoxLayout()
+        target_row.addWidget(self.target_button)
+        target_row.addWidget(self.template_button)
+        form.addRow("Target skin tone",target_row)
+        self.sample_button = W.QPushButton("Pick from template…")
+        self.sample_button.setCheckable(True)
+        self.sample_button.setToolTip("Sample skin directly from the template's neck or ear.")
+        form.addRow("",self.sample_button)
+        self.sliders = {}
+        for key,title,lo,hi in (("match","Match skin tone",0,100),("softness","Edge softness",0,100),
+                                ("brightness","Brightness",-40,40),("warmth","Warmth",-30,30)):
+            slider = W.QSlider(C.Qt.Orientation.Horizontal)
+            slider.setRange(lo,hi)
+            slider.setMinimumWidth(130)
+            slider.setValue(getattr(settings,key))
+            value = W.QLabel()
+            value.setMinimumWidth(38)
+            def show_value(n,field=value,percent=(lo==0)):
+                field.setText(f"{n}%" if percent else f"{n:+d}")
+            show_value(slider.value())
+            slider.valueChanged.connect(show_value)
+            slider.valueChanged.connect(self.refresh)
+            row = W.QHBoxLayout()
+            row.addWidget(slider)
+            row.addWidget(value)
+            form.addRow(title,row)
+            self.sliders[key] = slider
+        self.original = W.QCheckBox("Show original blend")
+        self.original.toggled.connect(self.refresh)
+        settings_panel.addWidget(self.original)
+        self.sample_hint = label("Click the neck or ear in the preview.","muted")
+        settings_panel.addWidget(self.sample_hint)
+        self.sample_hint.hide()
+        self.sample_button.toggled.connect(self.picking)
+        settings_panel.addStretch()
+        actions = W.QHBoxLayout()
+        layout.addLayout(actions)
+        actions.addWidget(button("Reset",self.reset))
+        actions.addStretch()
+        actions.addWidget(button("Cancel",self.reject))
+        actions.addWidget(button("Apply",self.accept,True))
+        sampled = self.layers["donor"][self.layers["alpha"]>.1]
+        rgb = np.median(sampled,axis=0) if len(sampled) else [128,128,128]
+        self.native_colour = G.QColor(*(int(v) for v in rgb))
+        self.refresh_target()
+        self.refresh()
+
+    def values(self):
+        return FaceColour(target=self.target,**{k:s.value() for k,s in self.sliders.items()})
+
+    def refresh_target(self):
+        col = G.QColor(self.target) if self.target else self.native_colour
+        swatch = G.QPixmap(18,18)
+        swatch.fill(col)
+        self.target_button.setIcon(G.QIcon(swatch))
+        self.target_button.setText(self.target or "Template skin…")
+        self.template_button.setVisible(self.target is not None)
+
+    def pick_target(self):
+        initial = G.QColor(self.target) if self.target else self.native_colour
+        color = W.QColorDialog.getColor(initial,self,"Choose target skin tone")
+        if color.isValid():
+            self.set_target(color)
+
+    def picking(self,active):
+        self.sample_hint.setVisible(active)
+        self.image.setCursor(C.Qt.CursorShape.CrossCursor if active else C.Qt.CursorShape.ArrowCursor)
+        self.refresh()
+
+    def sample_target(self,x,y):
+        skin = self.layers["skin"]
+        if self.sample_button.isChecked() and 0<=y<skin.shape[0] and 0<=x<skin.shape[1] and skin[y,x]:
+            self.set_target(G.QColor(*(int(v) for v in self.layers["background"][y,x])))
+
+    def set_target(self,color):
+        self.target = color.name()
+        self.sample_button.setChecked(False)
+        self.original.setChecked(False)
+        self.refresh_target()
+        if self.sliders["match"].value()==0:
+            self.sliders["match"].setValue(100)
+        self.refresh()
+
+    def use_template(self):
+        self.sample_button.setChecked(False)
+        self.target = None
+        self.refresh_target()
+        self.refresh()
+
+    def reset(self):
+        for slider in self.sliders.values():
+            slider.setValue(0)
+        self.original.setChecked(False)
+        self.use_template()
+
+    def refresh(self,*args):
+        settings = FaceColour() if self.original.isChecked() else self.values()
+        rgb = self.layers["background"] if self.sample_button.isChecked() else preview_image(self.layers,settings)
+        h,w = rgb.shape[:2]
+        image = G.QImage(rgb.data,w,h,rgb.strides[0],G.QImage.Format.Format_RGB888)
+        self.image.setPixmap(G.QPixmap.fromImage(image))
+
+
 class Window(W.QMainWindow):
     def __init__(self,first_launch=True):
         super().__init__()
@@ -270,6 +406,8 @@ class Window(W.QMainWindow):
                                export=str(runtime.ROOT/"exports"))
         self.proc = self.job = self.last = self.hair = self.color = None
         self.paths = []
+        self.face_colour = FaceColour()
+        self.colour_dialog = None
         content = W.QWidget()
         self.setCentralWidget(content)
         root = W.QVBoxLayout(content)
@@ -306,6 +444,9 @@ class Window(W.QMainWindow):
         fields.addRow("Player name",self.name)
         self.hair_button = button("Automatic matching · Change…",self.choose_hair)
         fields.addRow("Hairstyle",self.hair_button)
+        self.face_colour_button = button("Adjust face colour…",self.edit_face_colour)
+        self.face_colour_button.setEnabled(False)
+        fields.addRow("Skin",self.face_colour_button)
         self.res = W.QComboBox()
         self.res.addItems(["1024","2048","4096"])
         self.res.setCurrentText("2048")
@@ -405,12 +546,17 @@ class Window(W.QMainWindow):
                 item.setData(C.Qt.ItemDataRole.UserRole,str(p))
                 self.photos.addItem(item)
                 self.photos.setCurrentItem(item)
+        self.face_colour_button.setEnabled(bool(self.paths))
         self.update_preview()
 
     def remove(self):
         for item in self.photos.selectedItems():
             self.paths.remove(item.data(C.Qt.ItemDataRole.UserRole))
             self.photos.takeItem(self.photos.row(item))
+        self.face_colour_button.setEnabled(bool(self.paths))
+        if not self.paths:
+            self.face_colour = FaceColour()
+            self.face_colour_button.setText("Adjust face colour…")
         self.update_preview()
 
     def update_preview(self,*args):
@@ -476,6 +622,38 @@ class Window(W.QMainWindow):
             self.launch(dict(action="change_hair",source=str(dlg.face_export),hair=dlg.key,
                              export=self.config["export"],install=dlg.install.isChecked(),sider=sider))
 
+    def photo_settings(self):
+        return dict(photos=self.paths,hair=self.hair,resolution=int(self.res.currentText()),
+                    restore_photo=self.restore_photo.isChecked(),face_colour=self.face_colour.values(),
+                    hair_options=dict(height=self.height.value()/1000,scale=self.hairscale.value(),color=self.color))
+
+    def edit_face_colour(self):
+        if not self.config.get("ready"):
+            self.setup()
+            return
+        if self.paths:
+            self.launch(dict(action="preview_face_colour",**self.photo_settings()))
+
+    def open_face_colour(self,path):
+        try:
+            dlg = FaceColourDialog(self,path,self.face_colour)
+        except (OSError,ValueError,KeyError) as e:
+            self.status.setText("Could not open the face colour preview: "+str(e))
+            return
+        self.colour_dialog = dlg
+        dlg.setAttribute(C.Qt.WidgetAttribute.WA_DeleteOnClose)
+        def closed(result):
+            if result==W.QDialog.DialogCode.Accepted:
+                self.face_colour = dlg.values()
+                text = "Edit adjusted colour…" if self.face_colour!=FaceColour() else "Adjust face colour…"
+                self.face_colour_button.setText(text)
+                self.status.setText("Face colour applied to the next generation.")
+            else:
+                self.status.setText("Ready")
+            self.colour_dialog = None
+        dlg.finished.connect(closed)
+        dlg.open()
+
     def start_generation(self,install):
         if not self.config.get("ready"):
             self.setup()
@@ -486,10 +664,8 @@ class Window(W.QMainWindow):
         if install and not (Path(self.config.get("sider",""))/"sider.ini").is_file():
             self.status.setText("Select the active Sider directory in Setup before installing.")
             return
-        self.launch(dict(action="generate",player=self.pid.text(),name=self.name.text(),photos=self.paths,
-            resolution=int(self.res.currentText()),hair=self.hair,install=install,restore_photo=self.restore_photo.isChecked(),
-            sider=self.config.get("sider"),export=self.config["export"],
-            hair_options=dict(height=self.height.value()/1000,scale=self.hairscale.value(),color=self.color)))
+        self.launch(dict(action="generate",player=self.pid.text(),name=self.name.text(),install=install,
+                         sider=self.config.get("sider"),export=self.config["export"],**self.photo_settings()))
 
     def restore(self,checked=False,all_versions=False):
         if not self.pid.hasAcceptableInput():
@@ -562,6 +738,9 @@ class Window(W.QMainWindow):
             self.config["ready"] = True
             runtime.atomic_json(CONFIG,self.config)
             self.status.setText(f"Ready · {value['count']} local templates")
+        elif self.action=="preview_face_colour":
+            self.status.setText("Face colour preview ready.")
+            self.open_face_colour(value["preview_file"])
         elif self.action in ("restore","uninstall"):
             self.status.setText("Previous face restored for player "+value["restored"])
         else:

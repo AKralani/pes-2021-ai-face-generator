@@ -217,7 +217,7 @@ def change_hair(req,log,progress,check):
         bundle = Path(tmp)/"result"
         info = swap_package(source,location(chosen),bundle/REAL/pid,meta)
         stage(80,"Original face verified. Rendering the new hairstyle.")
-        for key in ("name","template","views","resolution"):
+        for key in ("name","template","views","resolution","face_colour"):
             if key in meta:
                 info[key] = meta[key]
         info.update(hairstyle=chosen["key"],hairstyle_name=hair_label(chosen),

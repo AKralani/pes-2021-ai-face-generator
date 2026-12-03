@@ -56,9 +56,10 @@ def execute(request_file):
             from .sider import restore,uninstall
             (uninstall if req["action"]=="uninstall" else restore)(req["sider"],req["player"])
             result = dict(restored=req["player"])
-        elif req["action"]=="generate":
+        elif req["action"] in ("generate","preview_face_colour"):
             from .pipeline import generate
-            result = generate(req,log,lambda n:emit("progress",n),check)
+            preview = request_file.parent/"face-colour.npz" if req["action"]=="preview_face_colour" else None
+            result = generate(req,log,lambda n:emit("progress",n),check,preview_path=preview)
         elif req["action"]=="change_hair":
             from .hair_swap import change_hair
             result = change_hair(req,log,lambda n:emit("progress",n),check)

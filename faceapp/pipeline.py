@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 from . import runtime
 from .bake import bake
+from .face_colour import FaceColour, PreviewLayers
 from .library import items, location, rank, LIB, hair_label
 from .native import REAL, player_id, validate
 from .package import build
@@ -77,8 +78,17 @@ def tint(parts, color, hair_rel):
         write_texture(texture,Image.fromarray(img))
 
 
-def generate(req,log=print,progress=lambda n:None,check=lambda:None):
-    pid = player_id(req.get("player",""))
+def apply_hair_colour(parts,options,feature):
+    col = options.get("color")
+    if col or feature is not None:
+        color = [int(col[i:i+2],16) for i in (1,3,5)] if col else feature[-3:]*255
+        textures = {s.tex for s in parts if s.hair} - {s.tex for s in parts if s.skin}
+        tint(parts,color,textures)
+
+
+def generate(req,log=print,progress=lambda n:None,check=lambda:None,*,preview_path=None):
+    pid = player_id(req.get("player","")) if preview_path is None else None
+    colour = FaceColour.from_dict(req.get("face_colour"))
     paths = [Path(p) for p in req["photos"]]
     if not paths or any(p.suffix.lower() not in {".jpg",".jpeg",".png",".webp"} for p in paths):
         raise ValueError("Add at least one JPG, PNG, or WebP photograph")
@@ -133,6 +143,19 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None):
     template_parts = surfaces(template)
     strength = reg.constrain(template_parts)
     log(f"Native triangle orientation check passed at {strength:.0%} fitting strength")
+    if preview_path is not None:
+        stage(40,"Preparing the fitted head for colour editing")
+        with tempfile.TemporaryDirectory(dir=preview_path.parent) as tmp:
+            head = Path(tmp)/chosen["player"]
+            build(template,head,head.name,warp=reg.warp,hair_adjust=options)
+            parts = surfaces(head)
+            apply_hair_colour(parts,options,feature)
+            layers = PreviewLayers(parts)
+            stage(65,"Projecting the photos for the live colour preview")
+            bake(parts,reg,views,512,log,check,preview=layers)
+            check()
+            layers.save(preview_path)
+        return dict(preview_file=str(preview_path),hairstyle=chosen["key"])
     key = hashlib.sha256(json.dumps(["v10",pid,chosen["key"],req.get("restore_photo",False),[runtime.sha(p) for p in paths],
                                      resolution,options],sort_keys=True).encode()).hexdigest()
     job = runtime.DATA/"jobs"/key
@@ -148,6 +171,9 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None):
                 os.replace(stage_path,geometry)
         stage(48,"Projecting visible skin into the native UV map")
         baked = job/"baked"
+        if colour != FaceColour():
+            colour_hash = hashlib.sha256(json.dumps(colour.values(),sort_keys=True).encode()).hexdigest()[:20]
+            baked = job/("baked-face-colour-"+colour_hash)
         if not baked.exists():
             with tempfile.TemporaryDirectory(dir=job) as tmp:
                 stage_path = Path(tmp)/pid
@@ -156,13 +182,9 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None):
                 def report(msg):
                     check()
                     log(msg)
-                pixels = bake(parts,reg,views,resolution,report,check)
+                pixels = bake(parts,reg,views,resolution,report,check,colour=colour)
                 log(f"Projected {pixels:,} visible UV texels")
-                col = options.get("color")
-                skin_tex = {s.tex for s in parts if s.skin}
-                if col or feature is not None:
-                    color = [int(col[i:i+2],16) for i in (1,3,5)] if col else feature[-3:]*255
-                    tint(parts,color,{s.tex for s in parts if s.hair} - skin_tex)
+                apply_hair_colour(parts,options,feature)
                 validate(stage_path,pid)
                 os.replace(stage_path,baked)
         else:
@@ -176,7 +198,7 @@ def generate(req,log=print,progress=lambda n:None,check=lambda:None):
             shutil.copytree(baked,target)
             info.update(name=req.get("name",""),template=chosen["player"],
                         hairstyle=chosen["key"],views=len(views),resolution=resolution,
-                        in_game_tested=False,hairstyle_name=hair_label(chosen),
+                        in_game_tested=False,hairstyle_name=hair_label(chosen),face_colour=colour.values(),
                         alternatives=[hair_label(r) for _,r in matches[1:4]])
             out = publish_export(bundle,export,pid,info,stage)
     return finish_export(out,pid,info,req,stage,log,progress)
