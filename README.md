@@ -21,7 +21,10 @@ The portable ZIP in `dist/PES-2021-Face-Generator-Windows-x64.zip` contains this
 3. Choose an export folder and click **Run setup**. Setup checks hashes, runs portable Blender, opens the vision models, imports native assets, and builds the local hairstyle catalog. Internet access is needed on a fresh installation for tool and weight downloads.
 4. Wait for **Ready**. Subsequent launches reuse the installed tools, models, template copies and embeddings. To extend the library, reopen **Setup & library** and select a source. Archive imports can be performed in batches.
 
-To add the game's Edit Mode hairstyles, open **Setup & library** and choose the game's **Data** folder under **Extra template source**. You can also select `dt32_g4.cpk` directly. Keep the original `dt32_g4.cpk` and `dt36_g4.cpk` together in that folder. The app reads them directly. **Templates per source** defaults to **8**. Increase it for a larger batch or run setup again to continue. Check the number added, then open **Hairstyle → Change…** and choose **Edit Mode**. Widths and accessories have separate entries.
+To import both collections, open **Setup & library** and choose the game's **Data** folder under **Extra template source**. Keep the original `dt32_g4.cpk` and `dt36_g4.cpk` together. **Templates per source** defaults to **8 per archive**. Run setup again to continue in batches, then open **Hairstyle → Change…** and filter by collection.
+
+- **Player models** include different heads, skin textures and hairstyles. Select `dt36_g4.cpk` directly to add just this collection.
+- **Edit Mode** hairstyles share the same reference head (player 6259). Select `dt32_g4.cpk` directly to add these styles. To use one on a different head, generate the face with a player model first, then use **Change hair only…**.
 
 Real-player templates use a complete native head and its referenced textures. The ordinary face CPK importer selects self-contained candidates. The directory importer accepts complete LiveCPK-style packages. The local extraction utility can also resolve named texture folders from an extracted real-face bank.
 

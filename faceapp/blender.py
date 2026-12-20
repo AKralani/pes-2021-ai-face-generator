@@ -15,14 +15,19 @@ def thumbnail(parts,dest,log=print):
         textures = {}
         meshes = []
         for part in parts:
-            if part.tex not in textures:
+            key = (part.tex,part.hair)
+            if key not in textures:
                 target = tmp/(str(len(textures))+".png")
                 image = read_texture(part.tex)
+                # Skin alpha encodes material data. Resizing RGBA would discard
+                # the colour of zero-alpha skin pixels before Blender sees it.
+                if not part.hair:
+                    image = image.convert("RGB")
                 image.thumbnail((512,512))
                 image.save(target)
-                textures[part.tex] = str(target)
+                textures[key] = str(target)
             meshes.append(dict(pos=part.pos.tolist(),tri=part.tri.tolist(),uv=part.uv.tolist(),
-                               texture=textures[part.tex],alpha=part.hair))
+                               texture=textures[key],alpha=part.hair))
         scene = tmp/"scene.json"
         scene.write_text(json.dumps(dict(meshes=meshes,centre=centre.tolist(),span=320/scale,
                                          output=str(dest.resolve()))))

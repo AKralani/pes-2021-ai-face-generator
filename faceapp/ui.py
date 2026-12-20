@@ -106,8 +106,9 @@ class SetupDialog(W.QDialog):
         self.limit.setRange(1,10000)
         self.limit.setValue(8)
         form.addRow("Templates per source",self.limit)
-        msg = label("For Edit Mode hairstyles, choose the PES 2021 Data folder under Extra template source. "
-                    "Run setup again to import the next batch. Leave the source blank for starter heads.","muted")
+        msg = label("Choose the PES 2021 Data folder for player models and Edit Mode hair. "
+                    "The batch size applies to each archive. Select dt36_g4.cpk for player models only "
+                    "or dt32_g4.cpk for Edit Mode hair.","muted")
         msg.setWordWrap(True)
         root.addWidget(msg)
         root.addStretch()
@@ -138,7 +139,13 @@ class HairItem(W.QListWidgetItem):
     def data(self,role):
         if role == C.Qt.ItemDataRole.DecorationRole:
             if self.image_path not in self.cache:
-                self.cache[self.image_path] = G.QIcon(str(self.image_path))
+                path = self.image_path
+                # Older Blender thumbnails lost skin RGB during alpha-aware resizing.
+                if not path.is_file():
+                    path = path.with_name("front.png")
+                    if not path.is_file():
+                        path = path.with_name("thumbnail.png")
+                self.cache[self.image_path] = G.QIcon(str(path))
             return self.cache[self.image_path]
         return super().data(role)
 
@@ -202,7 +209,7 @@ class HairDialog(W.QDialog):
                 if r["hair_id"] in seen:
                     continue
                 seen.add(r["hair_id"])
-                item = HairItem(title,LIB/r["key"]/"thumbnail.png",icons)
+                item = HairItem(title,LIB/r["key"]/"thumbnail-rgb.png",icons)
                 item.setToolTip(title)
                 item.setData(C.Qt.ItemDataRole.UserRole,r["key"])
                 self.list.addItem(item)

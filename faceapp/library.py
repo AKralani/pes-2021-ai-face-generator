@@ -140,7 +140,7 @@ def import_one(source,log,origin=None,edit_reference=None):
             else:
                 shutil.copytree(source,stage/source.name)
             np.savez_compressed(stage/"anchors.npz",points=image_pts,xyz=xyz)
-            thumbnail(parts,stage/"thumbnail.png",log)
+            thumbnail(parts,stage/"thumbnail-rgb.png",log)
             Image.fromarray(portrait).save(stage/"front.png")
             dest = LIB/key
             publish_record(stage,dest)
@@ -155,11 +155,13 @@ def scan(source,log=print,limit=None):
     if not source.exists():
         raise ValueError("Selected template source does not exist")
     if source.is_dir():
-        for archive_name in ("dt32_g4.cpk", "dt36_g4.cpk"):
-            if (source/archive_name).is_file():
-                source = source/archive_name
-                log("Using game archive "+str(source))
-                break
+        archives = [source/name for name in ("dt36_g4.cpk", "dt32_g4.cpk") if (source/name).is_file()]
+        if archives:
+            total = 0
+            for archive in archives:
+                log("Using game archive "+str(archive))
+                total += scan(archive,log,limit)
+            return total
     if source.name.lower() == "dt32_g4.cpk":
         from .edithair import scan_archive
         return scan_archive(source,log,limit)
@@ -192,7 +194,7 @@ def scan(source,log=print,limit=None):
             # Include a native scalp-only candidate in the first import batch.
             plain = next((pid for pid in ordered if not any("/hair" in n.lower() and
                          n.lower().endswith(".ftex") for n,_ in groups[pid])),None)
-            if plain and not any(r["length"]=="Bald" for r in items()):
+            if plain and limit != 1 and not any(r["length"]=="Bald" for r in items()):
                 ordered.remove(plain)
                 ordered.insert(0,plain)
             for pid in ordered:

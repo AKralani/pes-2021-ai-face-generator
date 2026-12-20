@@ -8,6 +8,24 @@ from unittest.mock import patch
 
 
 class FirstSetup(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("PES_TEST_DATA"), "Set PES_TEST_DATA to the PES Data folder")
+    def test_data_folder_imports_both_collections(self):
+        from faceapp import library
+        from PIL import Image
+
+        # Blender interprets braces in sandbox temp paths as render variables.
+        with tempfile.TemporaryDirectory(dir=library.LIB.parent) as temp, patch.object(library, "LIB", Path(temp)):
+            for batch in (1, 2):
+                library.scan(Path(os.environ["PES_TEST_DATA"]), limit=1)
+                rows = library.items()
+                edits = [r for r in rows if "::" in r["source"]]
+                players = {r["player"] for r in rows if "::" not in r["source"]}
+                self.assertEqual(len(edits), batch)
+                self.assertGreaterEqual(len(players - {"6259"}), batch)
+                with Image.open(library.LIB / edits[0]["key"] / "thumbnail-rgb.png") as image:
+                    red, green, blue = image.convert("RGB").getpixel((128, 128))
+                    self.assertGreater(red - blue, 10)
+
     def test_running_window_sees_newly_installed_parsers(self):
         import importlib.util
         import sys
