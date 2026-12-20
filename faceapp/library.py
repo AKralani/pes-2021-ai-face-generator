@@ -154,6 +154,12 @@ def scan(source,log=print,limit=None):
     source = Path(source)
     if not source.exists():
         raise ValueError("Selected template source does not exist")
+    if source.is_dir():
+        for archive_name in ("dt32_g4.cpk", "dt36_g4.cpk"):
+            if (source/archive_name).is_file():
+                source = source/archive_name
+                log("Using game archive "+str(source))
+                break
     if source.name.lower() == "dt32_g4.cpk":
         from .edithair import scan_archive
         return scan_archive(source,log,limit)

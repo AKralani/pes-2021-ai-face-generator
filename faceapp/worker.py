@@ -37,6 +37,7 @@ def execute(request_file):
                                   (V.ImageSegmenter,"selfie.tflite"),(V.ImageEmbedder,"hair_embedder.tflite")]:
                 with factory.create_from_model_path(str(runtime.MODELS/model)):
                     pass
+            previous_count = len(items())
             sources = []
             if req.get("source"):
                 sources.append(Path(req["source"]))
@@ -49,9 +50,14 @@ def execute(request_file):
                 cpk = Path(req["game"])/"Data/dt36_g4.cpk"
                 if cpk.exists() and len(items())<8:
                     scan(cpk,log,8-len(items()))
-            if not items():
+            count = len(items())
+            if not count:
                 raise ValueError("No compatible head was imported. Select a PES facepack folder or face CPK in Setup.")
-            result = dict(count=len(items()),hardware=runtime.hardware())
+            added = count - previous_count
+            if req.get("source") and not added:
+                log("No new templates added. Check for skipped files or previously imported styles. "
+                    "For Edit Mode hair, select the PES 2021 Data folder containing dt32_g4.cpk and dt36_g4.cpk.")
+            result = dict(count=count,added=added,hardware=runtime.hardware())
         elif req["action"] in ("restore","uninstall"):
             from .sider import restore,uninstall
             (uninstall if req["action"]=="uninstall" else restore)(req["sider"],req["player"])

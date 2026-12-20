@@ -1,6 +1,7 @@
 """Verified local components. Only setup performs network access."""
 from pathlib import Path
 import hashlib
+import importlib
 import json
 import os
 import shutil
@@ -60,6 +61,7 @@ def setup(log=print):
             with tempfile.TemporaryDirectory(dir=TOOLS) as temp, zipfile.ZipFile(dest) as z:
                 z.extractall(temp)
                 os.replace(Path(temp) / BLENDER.parent.name, BLENDER.parent)
+    importlib.invalidate_caches()
     version = subprocess.check_output([BLENDER, "--version"], text=True).splitlines()[0]
     log(version)
 

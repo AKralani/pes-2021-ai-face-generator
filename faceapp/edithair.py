@@ -174,7 +174,8 @@ def scan_archive(source, log, limit):
     try:
         reader.open(source)
         prefix = "asset/model/character/face/edithair/"
-        entries = {e.name[len(prefix):]:e for e in reader.files if e.name.lower().startswith(prefix)}
+        entries = {e.name.lstrip("/")[len(prefix):]:e for e in reader.files
+                   if e.name.lstrip("/").lower().startswith(prefix)}
         existing = {r["source"] for r in rows}
         models = {name.split("/")[1]:entry for name,entry in entries.items()
                   if name.lower().startswith("model/") and name.lower().endswith("/#win/face.fpk")
@@ -196,10 +197,14 @@ def scan_archive(source, log, limit):
                     root = Path(temp)/"6259"
                     ref = "asset/model/character/face/real/6259/"
                     for e in base_reader.files:
-                        if e.name.lower().startswith(ref):
-                            p = root/safe_rel(e.name[len(ref):])
+                        name = e.name.lstrip("/")
+                        if name.lower().startswith(ref):
+                            p = root/safe_rel(name[len(ref):])
                             p.parent.mkdir(parents=True,exist_ok=True)
                             p.write_bytes(base_reader.readFile(e))
+                    if not (root/"#Win/face.fpk").is_file():
+                        raise ValueError("The selected dt36_g4.cpk lacks the stock player 6259 head. "
+                                         "Choose the original PES 2021 Data folder or import a complete facepack.")
                     import_one(root,log,reference_archive)
                     base = LIB/template_key(root)/root.name
             finally:

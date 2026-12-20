@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 from pathlib import Path
@@ -105,7 +106,8 @@ class SetupDialog(W.QDialog):
         self.limit.setRange(1,10000)
         self.limit.setValue(8)
         form.addRow("Templates per source",self.limit)
-        msg = label("Setup downloads verified tools and models once, imports native heads and renders hairstyle thumbnails. Generated faces use your local library.","muted")
+        msg = label("For Edit Mode hairstyles, choose the PES 2021 Data folder under Extra template source. "
+                    "Run setup again to import the next batch. Leave the source blank for starter heads.","muted")
         msg.setWordWrap(True)
         root.addWidget(msg)
         root.addStretch()
@@ -734,10 +736,12 @@ class Window(W.QMainWindow):
 
     def complete(self,value):
         if self.action=="setup":
+            # The worker may have created the parser directory since this window opened.
+            importlib.invalidate_caches()
             self.config.update(self.pending_config)
             self.config["ready"] = True
             runtime.atomic_json(CONFIG,self.config)
-            self.status.setText(f"Ready · {value['count']} local templates")
+            self.status.setText(f"Ready · {value['count']} local templates · {value['added']} added")
         elif self.action=="preview_face_colour":
             self.status.setText("Face colour preview ready.")
             self.open_face_colour(value["preview_file"])

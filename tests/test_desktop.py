@@ -4,6 +4,33 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+
+
+class FirstSetup(unittest.TestCase):
+    def test_running_window_sees_newly_installed_parsers(self):
+        import importlib.util
+        import sys
+        from PySide6 import QtWidgets as W
+        from faceapp import ui
+
+        app = W.QApplication.instance() or W.QApplication([])
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tools = root / "tools" / "python"
+            with patch.object(ui, "CONFIG", root / "settings.json"), \
+                 patch.object(sys, "path", [str(tools), *sys.path]):
+                window = ui.Window(first_launch=False)
+                self.addCleanup(window.close)
+                self.assertIsNone(importlib.util.find_spec("new_setup_parser"))
+                tools.mkdir(parents=True)
+                parser = tools / "new_setup_parser.py"
+                parser.touch()
+                window.action = "setup"
+                window.pending_config = {}
+                window.complete({"count": 8, "added": 8})
+                self.assertEqual(importlib.util.find_spec("new_setup_parser").origin, str(parser))
+                self.assertIn("8 added", window.status.text())
 
 
 @unittest.skipUnless(os.environ.get("PES_TEST_PHOTO"),"Set PES_TEST_PHOTO to a local test portrait")
